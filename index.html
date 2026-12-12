@@ -1,0 +1,1209 @@
+<!DOCTYPE html>
+<html lang="hi" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PrivChat • सुरक्षित प्राइवेट चैट व HD वीडियो कॉल</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    <!-- Firebase SDK v9 Compat -->
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+    <style>
+        :root {
+            --bg-obsidian: #070b14;
+            --glass-bg: rgba(15, 23, 42, 0.68);
+            --glass-border: rgba(255, 255, 255, 0.08);
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-obsidian);
+            color: #f8fafc;
+        }
+        h1, h2, h3, .brand-font {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+        }
+        .glass-panel {
+            background: var(--glass-bg);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid var(--glass-border);
+        }
+        .glass-card {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7), inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+        }
+        @keyframes floatGlow {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            50% { transform: translate(26px, -20px) scale(1.07); }
+        }
+        .ambient-blob-1 { animation: floatGlow 12s ease-in-out infinite; }
+        .ambient-blob-2 { animation: floatGlow 15s ease-in-out infinite reverse; }
+        @keyframes msgPop {
+            0% { opacity: 0; transform: translateY(8px) scale(0.97); }
+            100% { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .msg-animate { animation: msgPop 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.45); }
+        .mirror-video { transform: scaleX(-1); }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden select-none relative">
+
+    <!-- Ambient Radial Background Glows -->
+    <div class="pointer-events-none fixed inset-0 overflow-hidden z-0">
+        <div class="ambient-blob-1 absolute -top-32 -left-32 w-96 h-96 rounded-full bg-indigo-600/20 blur-[120px]"></div>
+        <div class="ambient-blob-2 absolute top-1/2 -right-32 w-[28rem] h-[28rem] rounded-full bg-cyan-500/15 blur-[130px]"></div>
+        <div class="absolute -bottom-32 left-1/3 w-96 h-96 rounded-full bg-violet-600/15 blur-[120px]"></div>
+    </div>
+
+    <!-- Notification Toast Container -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2.5 pointer-events-none max-w-xs w-full"></div>
+
+    <!-- Incoming Call Glass Modal -->
+    <div id="incoming-call-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="glass-card rounded-3xl p-7 max-w-sm w-full text-center relative overflow-hidden">
+            <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-cyan-400 via-indigo-500 to-violet-500"></div>
+            <div class="relative w-20 h-20 mx-auto mb-4">
+                <div class="absolute inset-0 rounded-full bg-indigo-500/35 animate-ping"></div>
+                <div class="relative w-20 h-20 rounded-full bg-gradient-to-tr from-indigo-600 to-cyan-500 flex items-center justify-center text-white shadow-lg shadow-indigo-500/30">
+                    <svg class="w-9 h-9" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
+                    </svg>
+                </div>
+            </div>
+            <h3 class="text-2xl font-bold text-white tracking-tight mb-1" id="caller-name">@user</h3>
+            <p class="text-sm text-cyan-300 font-medium mb-7" id="incoming-call-type">इनकमिंग वीडियो कॉल आ रही है...</p>
+            <div class="flex gap-3 justify-center">
+                <button onclick="rejectIncomingCall()" class="flex-1 py-3.5 px-4 bg-rose-600/90 hover:bg-rose-600 text-white font-semibold rounded-2xl transition shadow-lg shadow-rose-600/25 flex items-center justify-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                    <span>काटें</span>
+                </button>
+                <button onclick="acceptIncomingCall()" class="flex-1 py-3.5 px-4 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white font-semibold rounded-2xl transition shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                    <span>उठाएँ</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- 1. MODERN GLASSMORPHIC LOGIN SCREEN        -->
+    <!-- ========================================== -->
+    <div id="auth-screen" class="relative z-10 flex-1 flex flex-col items-center justify-center p-4">
+        <div class="w-full max-w-md glass-card rounded-3xl p-8 sm:p-9 relative overflow-hidden">
+            <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-cyan-400 via-indigo-500 to-violet-500"></div>
+
+            <!-- Brand Logo -->
+            <div class="flex flex-col items-center text-center mb-6">
+                <div class="relative mb-4">
+                    <div class="absolute -inset-2 rounded-3xl bg-gradient-to-tr from-indigo-500 to-cyan-400 opacity-35 blur-lg"></div>
+                    <div class="relative w-16 h-16 rounded-2xl bg-gradient-to-tr from-indigo-600 via-blue-600 to-cyan-500 flex items-center justify-center shadow-xl">
+                        <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
+                        </svg>
+                    </div>
+                </div>
+                <h1 class="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-white via-slate-100 to-cyan-200 bg-clip-text text-transparent">PrivChat</h1>
+                <p class="text-sm text-slate-400 mt-1.5">बिना नंबर के सुरक्षित प्राइवेट चैट व HD वीडियो कॉल</p>
+            </div>
+
+            <!-- Live Online Users Pill (Shown Automatically Once Connected) -->
+            <div id="pre-login-online-hint" class="hidden flex justify-center mb-6">
+                <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                    <span>अभी <span id="pre-login-count" class="font-bold">0</span> यूज़र ऑनलाइन हैं</span>
+                </div>
+            </div>
+
+            <!-- Username Input Form -->
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">अपना यूनिक यूजरनेम चुनें</label>
+                    <div class="relative flex items-center">
+                        <span class="absolute left-4 text-indigo-400 font-bold text-base select-none">@</span>
+                        <input type="text" id="username-input" placeholder="rahul या priya" maxlength="20" autocomplete="off"
+                            class="w-full pl-9 pr-4 py-3.5 bg-slate-950/80 border border-white/10 rounded-2xl text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25 transition text-sm font-medium">
+                    </div>
+                </div>
+                <button onclick="login()" id="login-btn"
+                    class="w-full py-3.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:via-indigo-500 hover:to-violet-500 active:scale-[0.99] text-white font-semibold rounded-2xl shadow-lg shadow-indigo-600/30 transition flex items-center justify-center gap-2 text-sm">
+                    <span>प्रवेश करें</span>
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6"></path></svg>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- 2. SLEEK MAIN WORKSPACE (CHAT & VIDEO)     -->
+    <!-- ========================================== -->
+    <div id="chat-screen" class="hidden relative z-10 flex-1 flex h-full overflow-hidden p-0 sm:p-3 gap-3">
+        
+        <!-- Left Sidebar (Online Users & Search) -->
+        <aside id="sidebar" class="w-full md:w-80 lg:w-84 glass-panel sm:rounded-3xl flex flex-col h-full overflow-hidden shrink-0">
+            <!-- Profile Header (Permanent Active Online State) -->
+            <div class="p-4 border-b border-white/10 flex items-center justify-between">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="relative shrink-0">
+                        <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-600 to-cyan-500 flex items-center justify-center font-bold text-white shadow-md" id="my-avatar">U</div>
+                        <span id="my-presence-dot" class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-slate-900"></span>
+                    </div>
+                    <div class="truncate">
+                        <div class="font-bold text-sm text-white tracking-tight truncate" id="my-username-display">@user</div>
+                        <div class="text-[11px] text-emerald-400 font-medium" id="my-connection-label">सक्रिय (Online)</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button onclick="copyInviteLink()" title="दूसरे ब्राउज़र या फ़ोन में खोलने के लिए लिंक कॉपी करें" class="p-2 text-cyan-300 hover:text-white bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/20 rounded-xl transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"></path></svg>
+                    </button>
+                    <button onclick="logout()" title="लॉगआउट" class="p-2 text-slate-300 hover:text-rose-400 bg-white/5 hover:bg-rose-500/10 rounded-xl transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Search Filter Bar -->
+            <div class="p-3 border-b border-white/5">
+                <div class="relative flex items-center">
+                    <svg class="w-4 h-4 text-slate-400 absolute left-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                    <input type="text" id="user-search-input" oninput="filterUsersList()" placeholder="यूज़र खोजें (@username)..."
+                        class="w-full pl-9 pr-3 py-2 bg-slate-950/70 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition">
+                </div>
+            </div>
+
+            <!-- Online Counter Header -->
+            <div class="px-4 py-2 flex justify-between items-center">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">उपलब्ध यूज़र्स (Live)</span>
+                <span id="online-count" class="text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">0</span>
+            </div>
+
+            <!-- Online User Cards -->
+            <div id="user-list" class="flex-1 overflow-y-auto px-2.5 pb-3 space-y-1.5"></div>
+        </aside>
+
+        <!-- Right Main Workspace (Video Stage + Chat Feed) -->
+        <main id="main-chat" class="hidden md:flex flex-1 flex-col glass-panel sm:rounded-3xl h-full overflow-hidden relative">
+            
+            <!-- Top Chat & Call Bar -->
+            <header class="h-16 px-4 sm:px-6 border-b border-white/10 flex items-center justify-between shrink-0 bg-slate-900/40">
+                <div class="flex items-center gap-3 min-w-0">
+                    <button onclick="backToUsersMobile()" class="md:hidden p-2 -ml-2 text-slate-300 hover:text-white bg-white/5 rounded-xl">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
+                    </button>
+                    <div class="relative shrink-0">
+                        <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-blue-600 to-violet-600 flex items-center justify-center font-bold text-white shadow-md" id="chat-peer-avatar">?</div>
+                        <span id="chat-peer-dot" class="hidden absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-slate-900"></span>
+                    </div>
+                    <div class="truncate">
+                        <div class="font-bold text-white text-sm sm:text-base tracking-tight truncate" id="chat-peer-name">कोई यूज़र चुनें</div>
+                        <div class="text-xs text-slate-400 flex items-center gap-1.5 truncate" id="chat-peer-status">
+                            <span>बातचीत शुरू करने के लिए बाईं ओर से यूज़र चुनें</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Call Action Buttons -->
+                <div id="call-action-buttons" class="hidden flex items-center gap-2 shrink-0">
+                    <button onclick="startCall(false)" title="ऑडियो कॉल" class="px-3.5 py-2 bg-white/5 hover:bg-emerald-500/20 border border-white/10 hover:border-emerald-500/40 text-emerald-400 rounded-xl transition flex items-center gap-1.5 text-xs font-semibold">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"></path>
+                        </svg>
+                        <span class="hidden sm:inline">ऑडियो</span>
+                    </button>
+                    <button onclick="startCall(true)" title="वीडियो कॉल" class="px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-xl transition flex items-center gap-1.5 text-xs font-semibold shadow-lg shadow-indigo-600/25">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
+                        </svg>
+                        <span class="hidden sm:inline">वीडियो कॉल</span>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Interactive Picture-in-Picture Video Stage -->
+            <section id="video-call-panel" class="hidden border-b border-white/10 bg-slate-950/75 p-3 sm:p-4 shrink-0 transition-all">
+                <div id="video-stage-wrapper" class="max-w-3xl mx-auto relative rounded-2xl overflow-hidden border border-indigo-500/30 shadow-[0_0_35px_rgba(99,102,241,0.18)] bg-black aspect-video max-h-[44vh]">
+                    
+                    <!-- Remote Video (Main Large Stage) -->
+                    <video id="remoteVideo" autoplay playsinline class="w-full h-full object-cover"></video>
+                    
+                    <!-- Remote Placeholder Overlay -->
+                    <div id="remote-video-placeholder" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-900/95 text-slate-300">
+                        <div class="w-16 h-16 rounded-full bg-gradient-to-tr from-indigo-600 to-cyan-500 flex items-center justify-center text-2xl font-bold text-white mb-3 shadow-lg" id="remote-avatar-placeholder">?</div>
+                        <span class="text-xs font-medium text-slate-300" id="remote-placeholder-text">दूसरे यूज़र के वीडियो की प्रतीक्षा...</span>
+                    </div>
+
+                    <!-- Top-Left Connection Status Pill -->
+                    <div class="absolute top-3 left-3 z-10 flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-xs font-medium text-white">
+                        <span id="call-status-text" class="flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span> कनेक्ट हो रहा है...
+                        </span>
+                    </div>
+
+                    <!-- Top-Right Expand/Collapse Stage Toggle -->
+                    <button onclick="toggleVideoStageSize()" title="वीडियो आकार बदलें" class="absolute top-3 right-3 z-10 p-2 rounded-full bg-black/60 hover:bg-black/80 backdrop-blur-md border border-white/10 text-white transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path></svg>
+                    </button>
+
+                    <!-- Bottom-Left Peer Badge -->
+                    <div class="absolute bottom-3 left-3 z-10 px-2.5 py-1 rounded-lg bg-black/60 backdrop-blur-md border border-white/10 text-[11px] font-medium text-slate-200" id="remote-video-label">
+                        @peer
+                    </div>
+
+                    <!-- Floating Picture-in-Picture Local Self-View -->
+                    <div class="absolute bottom-14 sm:bottom-3 right-3 z-10 w-28 sm:w-40 aspect-video rounded-xl overflow-hidden border-2 border-white/20 shadow-2xl bg-slate-900">
+                        <video id="localVideo" autoplay playsinline muted class="w-full h-full object-cover mirror-video"></video>
+                        <span class="absolute bottom-1 left-1.5 text-[10px] font-semibold bg-black/60 px-1.5 py-0.5 rounded text-white">आप</span>
+                    </div>
+
+                    <!-- Floating Bottom-Center Call Control Pills -->
+                    <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-slate-900/85 backdrop-blur-xl border border-white/15 shadow-2xl">
+                        <button onclick="toggleMic()" id="btn-toggle-mic" title="माइक म्यूट/अनम्यूट" class="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"></path></svg>
+                        </button>
+                        <button onclick="toggleCam()" id="btn-toggle-cam" title="कैमरा ऑन/ऑफ" class="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                        </button>
+                        <button onclick="endCall(true)" title="कॉल समाप्त करें" class="px-4 h-9 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-rose-600/30 transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 8l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M5 3a2 2 0 00-2 2v1c0 8.284 6.716 15 15 15h1a2 2 0 002-2v-3.28a1 1 0 00-.684-.948l-4.493-1.498a1 1 0 00-1.21.502l-1.13 2.257a11.042 11.042 0 01-5.516-5.517l2.257-1.128a1 1 0 00.502-1.21L9.228 3.683A1 1 0 008.279 3H5z"></path></svg>
+                            <span>कॉल काटें</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Polished Chat Messages Feed -->
+            <div id="messages" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3.5 select-text">
+                <div class="h-full flex flex-col items-center justify-center text-center p-6">
+                    <div class="w-16 h-16 rounded-3xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center mb-4">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg>
+                    </div>
+                    <h3 class="text-base font-bold text-slate-200">आपकी प्राइवेट चैट तैयार है</h3>
+                    <p class="text-xs text-slate-400 max-w-xs mt-1.5 leading-relaxed">
+                        बाईं ओर से किसी भी ऑनलाइन यूज़र को चुनें और तुरंत रियल-टाइम मैसेज या HD वीडियो कॉल शुरू करें।
+                    </p>
+                </div>
+            </div>
+
+            <!-- Typing Indicator Banner -->
+            <div id="typing-indicator" class="hidden px-6 pb-1.5 text-xs text-cyan-400 font-medium flex items-center gap-1.5">
+                <span class="inline-flex gap-0.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-bounce"></span>
+                    <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-bounce" style="animation-delay: 0.15s"></span>
+                    <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-bounce" style="animation-delay: 0.3s"></span>
+                </span>
+                <span id="typing-text">टाइप कर रहे हैं...</span>
+            </div>
+
+            <!-- Floating Pill Message Composer -->
+            <div id="input-area" class="hidden p-3 sm:p-4 shrink-0 bg-gradient-to-t from-slate-950/90 to-transparent">
+                <div class="max-w-4xl mx-auto flex items-center gap-2 bg-slate-900/90 border border-white/10 rounded-full p-1.5 pl-4 shadow-xl focus-within:border-indigo-500/50 transition">
+                    <input type="text" id="msg-input" oninput="handleTypingInput()" placeholder="संदेश लिखें..." autocomplete="off"
+                        class="flex-1 bg-transparent text-white placeholder-slate-500 focus:outline-none text-sm py-2">
+                    <button onclick="sendMessage()" class="px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 active:scale-95 text-white font-semibold rounded-full transition flex items-center gap-1.5 text-xs shadow-lg shadow-indigo-600/30">
+                        <span>भेजें</span>
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. FIREBASE CONFIGURATION (PASTE ONCE BEFORE DEPLOY)
+        // ==========================================
+        // अपने Firebase Console (Project Settings -> General -> Your apps) से
+        // अपना वास्तविक apiKey, messagingSenderId और appId यहाँ पेस्ट करें:
+        const firebaseConfig = {
+            apiKey: "YOUR_API_KEY",
+            authDomain: "privchat-live.firebaseapp.com",
+            databaseURL: "https://privchat-live-default-rtdb.firebaseio.com",
+            projectId: "privchat-live",
+            storageBucket: "privchat-live.appspot.com",
+            messagingSenderId: "YOUR_SENDER_ID",
+            appId: "YOUR_APP_ID"
+        };
+
+        const RTC_CONFIG = {
+            iceServers: [
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:stun1.l.google.com:19302' },
+                { urls: 'stun:stun2.l.google.com:19302' },
+                { urls: 'stun:stun3.l.google.com:19302' },
+                { urls: 'stun:stun4.l.google.com:19302' }
+            ],
+            iceCandidatePoolSize: 10
+        };
+
+        let db = null;
+        let isDbConnected = false;
+
+        // Unique Per-Tab / Per-Device Session Identifier
+        function getOrCreateTabSessionId() {
+            try {
+                let sid = sessionStorage.getItem('privchat_tab_session_id');
+                if (!sid) {
+                    sid = 'sess_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 9);
+                    sessionStorage.setItem('privchat_tab_session_id', sid);
+                }
+                return sid;
+            } catch (e) {
+                return 'sess_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 9);
+            }
+        }
+
+        const currentSessionId = getOrCreateTabSessionId();
+
+        // Current User & Presence State
+        let currentUserKey = '';
+        let currentUserDisplay = '';
+        let targetUserKey = '';
+        let targetUserDisplay = '';
+        let allUsersMap = {}; // { key: { key, displayName, rawDisplayName, status, activeSessionsCount, lastSeen } }
+        let presenceInterval = null;
+        let staleSweepInterval = null;
+        let rawUsersSnapshotCache = null;
+
+        // Chat & Typing State
+        let activeChatRoomRef = null;
+        let activeTypingRef = null;
+        let typingTimeout = null;
+        let unreadCounts = {};
+
+        // WebRTC State
+        let localStream = null;
+        let remoteStream = null;
+        let peerConnection = null;
+        let currentCallId = null;
+        let callSignalingRef = null;
+        let iceCandidateQueue = [];
+        let pendingIncomingCall = null;
+        let isMicMuted = false;
+        let isCamOff = false;
+        let isStageExpanded = false;
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-slate-900/95 border-white/15 text-slate-100',
+                success: 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200',
+                error: 'bg-rose-950/95 border-rose-500/40 text-rose-200'
+            };
+            toast.className = `px-4 py-3 rounded-2xl border backdrop-blur-xl shadow-2xl text-xs font-medium transition-all duration-300 ${colors[type] || colors.info}`;
+            toast.innerText = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-6px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3600);
+        }
+
+        function setPermanentOnlineUI() {
+            const myLabel = document.getElementById('my-connection-label');
+            const myDot = document.getElementById('my-presence-dot');
+            if (myLabel) {
+                myLabel.innerText = 'सक्रिय (Online)';
+                myLabel.className = 'text-[11px] text-emerald-400 font-medium';
+            }
+            if (myDot) {
+                myDot.className = 'absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-slate-900';
+            }
+        }
+
+        function initFirebase() {
+            try {
+                if (!firebase.apps.length) {
+                    firebase.initializeApp(firebaseConfig);
+                }
+                db = firebase.database();
+
+                // Silently monitor connection state in background without flickering UI label
+                db.ref('.info/connected').on('value', (snap) => {
+                    isDbConnected = snap.val() === true;
+                    setPermanentOnlineUI();
+
+                    if (isDbConnected && currentUserKey) {
+                        registerUserPresence();
+                    }
+                });
+
+                // Start listening to online users immediately on page load
+                listenForOnlineUsers();
+            } catch (err) {
+                console.error('Firebase Auto-Init Error:', err);
+            }
+        }
+
+        function copyInviteLink() {
+            try {
+                const shareUrl = window.location.origin + window.location.pathname;
+                const tempInput = document.createElement('input');
+                tempInput.value = shareUrl;
+                document.body.appendChild(tempInput);
+                tempInput.select();
+                document.execCommand('copy');
+                document.body.removeChild(tempInput);
+                showToast('चैट लिंक कॉपी हो गया! दूसरे ब्राउज़र या फ़ोन में खोलें।', 'success');
+            } catch (e) {
+                showToast('लिंक कॉपी करने में समस्या आई।', 'error');
+            }
+        }
+
+        // ==========================================
+        // 2. MULTI-TAB & MULTI-DEVICE SESSION PRESENCE
+        // ==========================================
+        function sanitizeFirebaseKey(name) {
+            return name
+                .trim()
+                .replace(/^@+/, '')
+                .toLowerCase()
+                .replace(/[.#$\[\]\/\s]+/g, '_')
+                .replace(/^_+|_+$/g, '');
+        }
+
+        function registerUserPresence() {
+            if (!db || !currentUserKey) return;
+            const userRef = db.ref('users/' + currentUserKey);
+            const sessionRef = userRef.child('sessions/' + currentSessionId);
+
+            // 1. Register onDisconnect FIRST so closing this specific tab/device removes ONLY this session
+            sessionRef.onDisconnect().remove();
+
+            // 2. Update parent user metadata (displayName) without wiping other active sessions
+            userRef.update({
+                displayName: currentUserDisplay,
+                updatedAt: firebase.database.ServerValue.TIMESTAMP
+            });
+
+            // 3. Write this tab/device's independent online session immediately
+            sessionRef.set({
+                sessionId: currentSessionId,
+                status: 'online',
+                lastSeen: firebase.database.ServerValue.TIMESTAMP
+            });
+        }
+
+        function login() {
+            const rawInput = document.getElementById('username-input').value.trim().replace(/^@+/, '');
+            const cleanKey = sanitizeFirebaseKey(rawInput);
+
+            if (!cleanKey || cleanKey.length < 2) {
+                showToast('कृपया कम से कम 2 अक्षरों का यूजरनेम लिखें', 'error');
+                return;
+            }
+
+            if (!db) {
+                initFirebase();
+            }
+
+            currentUserKey = cleanKey;
+            currentUserDisplay = rawInput;
+
+            document.getElementById('my-username-display').innerText = '@' + currentUserDisplay;
+            document.getElementById('my-avatar').innerText = currentUserDisplay[0].toUpperCase();
+            setPermanentOnlineUI();
+
+            document.getElementById('auth-screen').classList.add('hidden');
+            document.getElementById('chat-screen').classList.remove('hidden');
+
+            // Register independent tab/device session immediately + start 15s heartbeat
+            registerUserPresence();
+            if (presenceInterval) clearInterval(presenceInterval);
+            presenceInterval = setInterval(() => {
+                if (db && currentUserKey) {
+                    db.ref('users/' + currentUserKey).update({
+                        displayName: currentUserDisplay,
+                        updatedAt: firebase.database.ServerValue.TIMESTAMP
+                    });
+                    db.ref('users/' + currentUserKey + '/sessions/' + currentSessionId).set({
+                        sessionId: currentSessionId,
+                        status: 'online',
+                        lastSeen: firebase.database.ServerValue.TIMESTAMP
+                    });
+                }
+            }, 15000);
+
+            // Refresh presence immediately when user switches back to this tab
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible' && db && currentUserKey) {
+                    setPermanentOnlineUI();
+                    registerUserPresence();
+                }
+            });
+
+            // Cleanly remove ONLY this tab's session on unload
+            window.addEventListener('beforeunload', () => {
+                if (db && currentUserKey) {
+                    db.ref('users/' + currentUserKey + '/sessions/' + currentSessionId).remove();
+                }
+            });
+
+            listenForOnlineUsers();
+            listenForIncomingCalls();
+        }
+
+        document.getElementById('username-input').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') login();
+        });
+
+        function logout() {
+            if (presenceInterval) clearInterval(presenceInterval);
+            if (staleSweepInterval) clearInterval(staleSweepInterval);
+            if (currentUserKey && db) {
+                db.ref('users/' + currentUserKey + '/sessions/' + currentSessionId).remove();
+            }
+            endCall(true);
+            location.reload();
+        }
+
+        function isSessionAlive(sessionData) {
+            if (!sessionData || sessionData.status !== 'online') return false;
+            if (typeof sessionData.lastSeen === 'number') {
+                return (Date.now() - sessionData.lastSeen) < 45000;
+            }
+            return true;
+        }
+
+        function evaluateUsersFromSnapshot(snapshot) {
+            if (!snapshot) return;
+            const updatedMap = {};
+            let totalOtherSessions = 0;
+
+            snapshot.forEach((child) => {
+                const key = child.key;
+                const val = child.val() || {};
+                const sessions = val.sessions || {};
+
+                let activeSessionsForUser = 0;
+                let latestSeen = 0;
+
+                Object.entries(sessions).forEach(([sessId, sessObj]) => {
+                    // Exclude ONLY our own exact tab session; allow other tabs/devices even with same username!
+                    if (key === currentUserKey && sessId === currentSessionId) {
+                        return;
+                    }
+                    if (isSessionAlive(sessObj)) {
+                        activeSessionsForUser++;
+                        if (typeof sessObj.lastSeen === 'number' && sessObj.lastSeen > latestSeen) {
+                            latestSeen = sessObj.lastSeen;
+                        }
+                    }
+                });
+
+                // Backward compatibility if an older client wrote flat status === 'online'
+                if (activeSessionsForUser === 0 && key !== currentUserKey && val.status === 'online') {
+                    if (typeof val.lastSeen !== 'number' || (Date.now() - val.lastSeen) < 45000) {
+                        activeSessionsForUser = 1;
+                        latestSeen = val.lastSeen || Date.now();
+                    }
+                }
+
+                if (activeSessionsForUser > 0) {
+                    const isSameAccountOtherTab = (key === currentUserKey);
+                    const baseDisplay = val.displayName || key;
+                    updatedMap[key] = {
+                        key: key,
+                        displayName: isSameAccountOtherTab ? `${baseDisplay} (दूसरा टैब/डिवाइस)` : baseDisplay,
+                        rawDisplayName: baseDisplay,
+                        status: 'online',
+                        activeSessionsCount: activeSessionsForUser,
+                        lastSeen: latestSeen || Date.now()
+                    };
+                    totalOtherSessions += activeSessionsForUser;
+                }
+            });
+
+            allUsersMap = updatedMap;
+            const onlineUsersCount = Object.keys(updatedMap).length;
+
+            // Update pre-login hint counter if still on login screen
+            const hintEl = document.getElementById('pre-login-online-hint');
+            const preCountEl = document.getElementById('pre-login-count');
+            if (hintEl && preCountEl && isDbConnected) {
+                hintEl.classList.remove('hidden');
+                preCountEl.innerText = totalOtherSessions;
+            }
+
+            // Update sidebar online badge
+            const onlineCountEl = document.getElementById('online-count');
+            if (onlineCountEl) {
+                onlineCountEl.innerText = onlineUsersCount;
+            }
+
+            // Update active chat peer status in header if currently chatting with someone
+            if (targetUserKey) {
+                const peerObj = allUsersMap[targetUserKey];
+                const statusEl = document.getElementById('chat-peer-status');
+                const dotEl = document.getElementById('chat-peer-dot');
+                if (peerObj) {
+                    const deviceLabel = peerObj.activeSessionsCount > 1
+                        ? `ऑनलाइन (${peerObj.activeSessionsCount} डिवाइस) • सुरक्षित प्राइवेट चैट`
+                        : 'ऑनलाइन • सुरक्षित प्राइवेट चैट';
+                    statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span><span class="text-emerald-400 font-medium">${deviceLabel}</span>`;
+                    dotEl.classList.remove('hidden');
+                } else {
+                    statusEl.innerHTML = '<span class="w-2 h-2 rounded-full bg-slate-500 inline-block"></span><span class="text-slate-400">ऑफ़लाइन (Offline)</span>';
+                    dotEl.classList.add('hidden');
+                }
+            }
+
+            filterUsersList();
+        }
+
+        function listenForOnlineUsers() {
+            if (!db) return;
+            db.ref('users').off();
+            db.ref('users').on('value', (snapshot) => {
+                rawUsersSnapshotCache = snapshot;
+                evaluateUsersFromSnapshot(snapshot);
+            });
+
+            // Periodically re-evaluate stale sessions every 10s so disconnected clients drop promptly
+            if (staleSweepInterval) clearInterval(staleSweepInterval);
+            staleSweepInterval = setInterval(() => {
+                if (rawUsersSnapshotCache) {
+                    evaluateUsersFromSnapshot(rawUsersSnapshotCache);
+                }
+            }, 10000);
+        }
+
+        function filterUsersList() {
+            const query = (document.getElementById('user-search-input')?.value || '').toLowerCase().replace(/^@+/, '').trim();
+            const usersArray = Object.values(allUsersMap);
+            const filtered = query
+                ? usersArray.filter(u => u.displayName.toLowerCase().includes(query) || u.key.includes(query))
+                : usersArray;
+            renderUsersList(filtered);
+        }
+
+        function renderUsersList(users) {
+            const userListEl = document.getElementById('user-list');
+            if (!userListEl) return;
+
+            if (users.length === 0) {
+                const totalOnline = Object.keys(allUsersMap).length;
+                userListEl.innerHTML = `
+                    <div class="p-5 text-center space-y-3">
+                        <div class="w-11 h-11 mx-auto rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-slate-400">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                        </div>
+                        <p class="text-xs text-slate-300 font-medium">
+                            ${totalOnline === 0 ? 'अभी कोई अन्य यूज़र ऑनलाइन नहीं है' : 'इस नाम का कोई यूज़र नहीं मिला'}
+                        </p>
+                        <p class="text-[11px] text-slate-400 leading-relaxed">
+                            दूसरे टैब, ब्राउज़र या फ़ोन में नीचे दिए बटन से लिंक खोलें और अलग यूजरनेम से लॉगिन करें—तुरंत यहाँ ऑनलाइन दिखेगा।
+                        </p>
+                        <button onclick="copyInviteLink()" class="w-full py-2.5 px-3 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-cyan-300 text-xs font-semibold transition flex items-center justify-center gap-1.5">
+                            <span>🔗 इनवाइट लिंक कॉपी करें</span>
+                        </button>
+                    </div>`;
+                return;
+            }
+
+            const gradients = [
+                'from-indigo-500 to-blue-600',
+                'from-cyan-500 to-teal-600',
+                'from-violet-500 to-purple-600',
+                'from-emerald-500 to-green-600',
+                'from-rose-500 to-pink-600'
+            ];
+
+            userListEl.innerHTML = '';
+            users.forEach((userObj, idx) => {
+                const isSelected = targetUserKey === userObj.key;
+                const grad = gradients[idx % gradients.length];
+                const unread = unreadCounts[userObj.key] || 0;
+                const sessionsTag = userObj.activeSessionsCount > 1 ? ` (${userObj.activeSessionsCount} टैब)` : '';
+
+                const item = document.createElement('div');
+                item.className = `p-3 rounded-2xl cursor-pointer flex items-center justify-between transition ${
+                    isSelected
+                        ? 'bg-gradient-to-r from-indigo-600/25 to-blue-600/15 border border-indigo-500/40 shadow-md'
+                        : 'hover:bg-white/5 border border-transparent'
+                }`;
+                item.innerHTML = `
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="relative shrink-0">
+                            <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr ${grad} flex items-center justify-center font-bold text-white text-sm shadow">
+                                ${userObj.displayName[0].toUpperCase()}
+                            </div>
+                            <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-slate-900">
+                                <span class="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-75"></span>
+                            </span>
+                        </div>
+                        <div class="truncate">
+                            <div class="font-semibold text-sm text-white truncate">@${userObj.displayName}</div>
+                            <div class="text-[11px] text-emerald-400 font-medium truncate">● ऑनलाइन${sessionsTag} • चैट या कॉल करें</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        ${unread > 0 ? `<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-indigo-500 text-white">${unread}</span>` : ''}
+                        <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                    </div>
+                `;
+                item.onclick = () => selectUser(userObj.key, userObj.rawDisplayName || userObj.displayName);
+                userListEl.appendChild(item);
+            });
+        }
+
+        // ==========================================
+        // 3. TWO-WAY REAL-TIME MESSAGING & TYPING
+        // ==========================================
+        function getChatRoomId(userA, userB) {
+            return [userA, userB].sort().join('__');
+        }
+
+        function selectUser(userKey, userDisplay) {
+            targetUserKey = userKey;
+            targetUserDisplay = userDisplay || (allUsersMap[userKey]?.rawDisplayName) || userKey;
+            unreadCounts[userKey] = 0;
+
+            document.getElementById('sidebar').classList.add('hidden', 'md:flex');
+            document.getElementById('main-chat').classList.remove('hidden');
+            document.getElementById('main-chat').classList.add('flex');
+
+            document.getElementById('chat-peer-name').innerText = '@' + targetUserDisplay;
+            document.getElementById('chat-peer-avatar').innerText = targetUserDisplay[0].toUpperCase();
+            document.getElementById('chat-peer-dot').classList.remove('hidden');
+            document.getElementById('chat-peer-status').innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span><span class="text-emerald-400 font-medium">ऑनलाइन • सुरक्षित प्राइवेट चैट</span>';
+            document.getElementById('call-action-buttons').classList.remove('hidden');
+            document.getElementById('input-area').classList.remove('hidden');
+
+            filterUsersList();
+
+            if (activeChatRoomRef) activeChatRoomRef.off();
+            if (activeTypingRef) activeTypingRef.off();
+
+            const messagesEl = document.getElementById('messages');
+            messagesEl.innerHTML = '';
+
+            const roomId = getChatRoomId(currentUserKey, targetUserKey);
+            activeChatRoomRef = db.ref('chats/' + roomId + '/messages');
+
+            activeChatRoomRef.limitToLast(100).on('child_added', (snapshot) => {
+                const msg = snapshot.val();
+                if (!msg) return;
+                renderMessage(msg);
+            });
+
+            // Listen for peer typing indicator
+            activeTypingRef = db.ref('chats/' + roomId + '/typing/' + targetUserKey);
+            activeTypingRef.on('value', (snap) => {
+                const isTyping = snap.val() === true;
+                const indicator = document.getElementById('typing-indicator');
+                document.getElementById('typing-text').innerText = `@${targetUserDisplay} टाइप कर रहे हैं...`;
+                indicator.classList.toggle('hidden', !isTyping);
+            });
+        }
+
+        function backToUsersMobile() {
+            document.getElementById('sidebar').classList.remove('hidden');
+            document.getElementById('main-chat').classList.add('hidden');
+            document.getElementById('main-chat').classList.remove('flex');
+        }
+
+        function handleTypingInput() {
+            if (!db || !currentUserKey || !targetUserKey) return;
+            const roomId = getChatRoomId(currentUserKey, targetUserKey);
+            const myTypingRef = db.ref('chats/' + roomId + '/typing/' + currentUserKey);
+            myTypingRef.set(true);
+            myTypingRef.onDisconnect().remove();
+
+            if (typingTimeout) clearTimeout(typingTimeout);
+            typingTimeout = setTimeout(() => {
+                myTypingRef.set(false);
+            }, 1500);
+        }
+
+        function sendMessage() {
+            const input = document.getElementById('msg-input');
+            const text = input.value.trim();
+            if (!text || !targetUserKey || !currentUserKey) return;
+
+            const roomId = getChatRoomId(currentUserKey, targetUserKey);
+            db.ref('chats/' + roomId + '/messages').push({
+                sender: currentUserKey,
+                senderDisplay: currentUserDisplay,
+                senderSession: currentSessionId,
+                receiver: targetUserKey,
+                text: text,
+                timestamp: firebase.database.ServerValue.TIMESTAMP
+            });
+
+            db.ref('chats/' + roomId + '/typing/' + currentUserKey).set(false);
+            input.value = '';
+            input.focus();
+        }
+
+        function renderMessage(msg) {
+            const container = document.getElementById('messages');
+            const isMine = msg.sender === currentUserKey && (!msg.senderSession || msg.senderSession === currentSessionId || targetUserKey !== currentUserKey);
+
+            const wrapper = document.createElement('div');
+            wrapper.className = `msg-animate flex flex-col ${isMine ? 'items-end' : 'items-start'}`;
+
+            const timeStr = msg.timestamp
+                ? new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : '';
+
+            const bubble = document.createElement('div');
+            bubble.className = `max-w-[82%] sm:max-w-[70%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed break-words shadow-md ${
+                isMine
+                    ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-br-sm shadow-indigo-600/20'
+                    : 'bg-slate-800/90 text-slate-100 border border-white/10 rounded-bl-sm'
+            }`;
+            bubble.innerText = msg.text;
+
+            const senderLabel = isMine ? 'आप' : '@' + (msg.senderDisplay || msg.sender);
+            const meta = document.createElement('span');
+            meta.className = 'text-[10px] text-slate-500 mt-1 px-1.5';
+            meta.innerText = senderLabel + (timeStr ? ' • ' + timeStr : '');
+
+            wrapper.appendChild(bubble);
+            wrapper.appendChild(meta);
+            container.appendChild(wrapper);
+            container.scrollTop = container.scrollHeight;
+        }
+
+        document.getElementById('msg-input').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') sendMessage();
+        });
+
+        // ==========================================
+        // 4. TWO-WAY WEBRTC VIDEO & AUDIO CALLING
+        // ==========================================
+        function toggleVideoStageSize() {
+            const wrapper = document.getElementById('video-stage-wrapper');
+            isStageExpanded = !isStageExpanded;
+            wrapper.classList.toggle('max-h-[44vh]', !isStageExpanded);
+            wrapper.classList.toggle('max-h-[68vh]', isStageExpanded);
+        }
+
+        async function getMediaStream(withVideo = true) {
+            try {
+                return await navigator.mediaDevices.getUserMedia({
+                    video: withVideo ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } : false,
+                    audio: { echoCancellation: true, noiseSuppression: true }
+                });
+            } catch (err) {
+                if (withVideo) {
+                    try {
+                        const audioOnly = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+                        showToast('कैमरा नहीं मिला, केवल ऑडियो कॉल शुरू की जा रही है।', 'info');
+                        return audioOnly;
+                    } catch (audioErr) {
+                        showToast('माइक या कैमरा की अनुमति (Permission) नहीं मिली!', 'error');
+                        return null;
+                    }
+                }
+                showToast('माइक की अनुमति (Permission) नहीं मिली!', 'error');
+                return null;
+            }
+        }
+
+        function createPeerConnection(callRef, isCaller) {
+            const pc = new RTCPeerConnection(RTC_CONFIG);
+            iceCandidateQueue = [];
+
+            if (localStream) {
+                localStream.getTracks().forEach((track) => {
+                    pc.addTrack(track, localStream);
+                });
+            }
+
+            remoteStream = new MediaStream();
+            const remoteVideoEl = document.getElementById('remoteVideo');
+            remoteVideoEl.srcObject = remoteStream;
+
+            pc.ontrack = (event) => {
+                if (event.streams && event.streams[0]) {
+                    remoteVideoEl.srcObject = event.streams[0];
+                } else {
+                    remoteStream.addTrack(event.track);
+                }
+
+                if (event.track.kind === 'video') {
+                    document.getElementById('remote-video-placeholder').classList.add('hidden');
+                }
+                remoteVideoEl.play().catch((e) => console.warn('Auto-play prevented:', e));
+            };
+
+            const candidatePath = isCaller ? 'callerCandidates' : 'calleeCandidates';
+            pc.onicecandidate = (event) => {
+                if (event.candidate) {
+                    callRef.child(candidatePath).push(event.candidate.toJSON());
+                }
+            };
+
+            pc.onconnectionstatechange = () => {
+                const state = pc.connectionState;
+                const statusEl = document.getElementById('call-status-text');
+                if (state === 'connected') {
+                    statusEl.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400"></span> Connected • Live';
+                    showToast('कॉल जुड़ गई है!', 'success');
+                } else if (state === 'disconnected' || state === 'failed' || state === 'closed') {
+                    endCall(false);
+                }
+            };
+
+            return pc;
+        }
+
+        async function flushIceCandidates(pc) {
+            while (iceCandidateQueue.length > 0) {
+                const candidate = iceCandidateQueue.shift();
+                try {
+                    await pc.addIceCandidate(new RTCIceCandidate(candidate));
+                } catch (e) {
+                    console.error('Error adding queued ICE candidate:', e);
+                }
+            }
+        }
+
+        async function startCall(withVideo = true) {
+            if (!targetUserKey) return;
+            if (peerConnection) {
+                showToast('पहले से एक कॉल चल रही है।', 'info');
+                return;
+            }
+
+            localStream = await getMediaStream(withVideo);
+            if (!localStream) return;
+
+            showCallUI(targetUserDisplay, withVideo);
+            document.getElementById('localVideo').srcObject = localStream;
+            document.getElementById('call-status-text').innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span> Calling @${targetUserDisplay}...`;
+
+            const roomId = getChatRoomId(currentUserKey, targetUserKey);
+            const callId = roomId + '_' + Date.now();
+            currentCallId = callId;
+            callSignalingRef = db.ref('calls/' + targetUserKey + '/' + callId);
+
+            peerConnection = createPeerConnection(callSignalingRef, true);
+
+            const offer = await peerConnection.createOffer();
+            await peerConnection.setLocalDescription(offer);
+
+            await callSignalingRef.set({
+                caller: currentUserKey,
+                callerDisplay: currentUserDisplay,
+                callerSession: currentSessionId,
+                callee: targetUserKey,
+                withVideo: withVideo,
+                status: 'ringing',
+                offer: {
+                    type: offer.type,
+                    sdp: offer.sdp
+                }
+            });
+
+            callSignalingRef.on('value', async (snapshot) => {
+                const data = snapshot.val();
+                if (!data) {
+                    endCall(false);
+                    return;
+                }
+                if (data.status === 'rejected') {
+                    showToast(`@${targetUserDisplay} ने कॉल काट दी।`, 'error');
+                    endCall(false);
+                    return;
+                }
+                if (data.answer && peerConnection && !peerConnection.currentRemoteDescription) {
+                    const answerDesc = new RTCSessionDescription(data.answer);
+                    await peerConnection.setRemoteDescription(answerDesc);
+                    await flushIceCandidates(peerConnection);
+                }
+            });
+
+            callSignalingRef.child('calleeCandidates').on('child_added', async (snapshot) => {
+                const candidate = snapshot.val();
+                if (!candidate || !peerConnection) return;
+                if (peerConnection.remoteDescription) {
+                    await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+                } else {
+                    iceCandidateQueue.push(candidate);
+                }
+            });
+        }
+
+        function listenForIncomingCalls() {
+            db.ref('calls/' + currentUserKey).on('child_added', (snapshot) => {
+                const callData = snapshot.val();
+                const callId = snapshot.key;
+                if (!callData || callData.status !== 'ringing') return;
+                // Ignore call initiated from this exact same tab session
+                if (callData.callerSession && callData.callerSession === currentSessionId) return;
+
+                if (peerConnection) {
+                    db.ref('calls/' + currentUserKey + '/' + callId).update({ status: 'rejected' });
+                    return;
+                }
+
+                pendingIncomingCall = {
+                    callId: callId,
+                    data: callData,
+                    ref: db.ref('calls/' + currentUserKey + '/' + callId)
+                };
+
+                const callerName = callData.callerDisplay || callData.caller;
+                document.getElementById('caller-name').innerText = '@' + callerName;
+                document.getElementById('incoming-call-type').innerText = callData.withVideo
+                    ? 'इनकमिंग वीडियो कॉल आ रही है...'
+                    : 'इनकमिंग ऑडियो कॉल आ रही है...';
+                document.getElementById('incoming-call-modal').classList.remove('hidden');
+
+                pendingIncomingCall.ref.on('value', (snap) => {
+                    if (!snap.exists()) {
+                        document.getElementById('incoming-call-modal').classList.add('hidden');
+                        pendingIncomingCall = null;
+                    }
+                });
+            });
+        }
+
+        async function acceptIncomingCall() {
+            if (!pendingIncomingCall) return;
+            const { callId, data, ref } = pendingIncomingCall;
+            document.getElementById('incoming-call-modal').classList.add('hidden');
+
+            const callerDisplay = data.callerDisplay || data.caller;
+            if (targetUserKey !== data.caller) {
+                selectUser(data.caller, callerDisplay);
+            }
+
+            localStream = await getMediaStream(data.withVideo);
+            if (!localStream) {
+                rejectIncomingCall();
+                return;
+            }
+
+            currentCallId = callId;
+            callSignalingRef = ref;
+            pendingIncomingCall = null;
+
+            showCallUI(callerDisplay, data.withVideo);
+            document.getElementById('localVideo').srcObject = localStream;
+
+            peerConnection = createPeerConnection(callSignalingRef, false);
+
+            await peerConnection.setRemoteDescription(new RTCSessionDescription(data.offer));
+            await flushIceCandidates(peerConnection);
+
+            const answer = await peerConnection.createAnswer();
+            await peerConnection.setLocalDescription(answer);
+
+            await callSignalingRef.update({
+                status: 'connected',
+                answer: {
+                    type: answer.type,
+                    sdp: answer.sdp
+                }
+            });
+
+            callSignalingRef.child('callerCandidates').on('child_added', async (snapshot) => {
+                const candidate = snapshot.val();
+                if (!candidate || !peerConnection) return;
+                if (peerConnection.remoteDescription) {
+                    await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+                } else {
+                    iceCandidateQueue.push(candidate);
+                }
+            });
+
+            callSignalingRef.on('value', (snap) => {
+                if (!snap.exists()) {
+                    endCall(false);
+                }
+            });
+        }
+
+        function rejectIncomingCall() {
+            if (pendingIncomingCall) {
+                pendingIncomingCall.ref.update({ status: 'rejected' });
+                setTimeout(() => {
+                    if (pendingIncomingCall) pendingIncomingCall.ref.remove();
+                    pendingIncomingCall = null;
+                }, 500);
+            }
+            document.getElementById('incoming-call-modal').classList.add('hidden');
+        }
+
+        function showCallUI(peerName, withVideo) {
+            document.getElementById('video-call-panel').classList.remove('hidden');
+            document.getElementById('remote-video-label').innerText = '@' + peerName;
+            document.getElementById('remote-avatar-placeholder').innerText = peerName[0].toUpperCase();
+            document.getElementById('remote-video-placeholder').classList.remove('hidden');
+            document.getElementById('remote-placeholder-text').innerText = withVideo
+                ? `@${peerName} का वीडियो लोड हो रहा है...`
+                : `@${peerName} के साथ ऑडियो कॉल...`;
+        }
+
+        function toggleMic() {
+            if (!localStream) return;
+            isMicMuted = !isMicMuted;
+            localStream.getAudioTracks().forEach((t) => (t.enabled = !isMicMuted));
+            const btn = document.getElementById('btn-toggle-mic');
+            btn.classList.toggle('bg-rose-600', isMicMuted);
+            btn.classList.toggle('bg-white/10', !isMicMuted);
+        }
+
+        function toggleCam() {
+            if (!localStream) return;
+            isCamOff = !isCamOff;
+            localStream.getVideoTracks().forEach((t) => (t.enabled = !isCamOff));
+            const btn = document.getElementById('btn-toggle-cam');
+            btn.classList.toggle('bg-rose-600', isCamOff);
+            btn.classList.toggle('bg-white/10', !isCamOff);
+        }
+
+        function endCall(notifyRemote = true) {
+            if (callSignalingRef) {
+                callSignalingRef.off();
+                if (notifyRemote) {
+                    callSignalingRef.remove();
+                }
+                callSignalingRef = null;
+            }
+
+            if (peerConnection) {
+                peerConnection.close();
+                peerConnection = null;
+            }
+
+            if (localStream) {
+                localStream.getTracks().forEach((track) => track.stop());
+                localStream = null;
+            }
+
+            document.getElementById('localVideo').srcObject = null;
+            document.getElementById('remoteVideo').srcObject = null;
+            document.getElementById('video-call-panel').classList.add('hidden');
+            isMicMuted = false;
+            isCamOff = false;
+            document.getElementById('btn-toggle-mic').classList.remove('bg-rose-600');
+            document.getElementById('btn-toggle-mic').classList.add('bg-white/10');
+            document.getElementById('btn-toggle-cam').classList.remove('bg-rose-600');
+            document.getElementById('btn-toggle-cam').classList.add('bg-white/10');
+        }
+
+        window.addEventListener('DOMContentLoaded', initFirebase);
+    </script>
+</body>
+</html>
